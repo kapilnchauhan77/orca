@@ -12,6 +12,7 @@ import {
   type RoomPage
 } from '#shared/bots/groups/bot-group-sharing'
 import { openRoom, type RoomClient } from './room-client'
+import { RoomText } from './RoomText'
 import { useGuestRoom } from './use-guest-room'
 
 export function mountRoom(id: string, secret: string) {
@@ -65,9 +66,7 @@ function Post({ line }: { line: RoomLine }) {
               })}
             </time>
           </div>
-          <p dir="auto" className="whitespace-pre-wrap">
-            {line.text || t('bots.room.attachment', 'Attachment omitted')}
-          </p>
+          <RoomText text={line.text || t('bots.room.attachment', 'Attachment omitted')} />
         </div>
       )}
       {line.replies.map((reply) => (
@@ -80,11 +79,7 @@ function Post({ line }: { line: RoomLine }) {
               </span>
             )}
           </div>
-          {reply.text && (
-            <p dir="auto" className="whitespace-pre-wrap">
-              {reply.text}
-            </p>
-          )}
+          {reply.text && <RoomText text={reply.text} />}
           {(!reply.text || reply.status !== 'completed') && (
             <p className="text-xs text-muted-foreground">{statuses[reply.status]}</p>
           )}
@@ -229,6 +224,7 @@ function RoomGuest({ client }: { client: RoomClient }) {
               />
               <Textarea
                 aria-label={t('bots.room.message', 'Message')}
+                aria-keyshortcuts="Control+Enter Meta+Enter"
                 className="max-h-36 resize-none"
                 value={text}
                 placeholder={
@@ -239,6 +235,17 @@ function RoomGuest({ client }: { client: RoomClient }) {
                 maxLength={ROOM_TEXT_LIMIT}
                 disabled={sending}
                 onChange={(event) => setText(event.target.value)}
+                onKeyDown={(event) => {
+                  if (
+                    event.key === 'Enter' &&
+                    (event.metaKey || event.ctrlKey) &&
+                    !event.nativeEvent.isComposing &&
+                    !event.repeat
+                  ) {
+                    event.preventDefault()
+                    event.currentTarget.form?.requestSubmit()
+                  }
+                }}
               />
               {unavailable && (
                 <p role="alert" className="text-xs">

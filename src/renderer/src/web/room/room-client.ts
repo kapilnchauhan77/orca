@@ -13,11 +13,32 @@ export class RoomBusy extends Error {
   }
 }
 
+export function waitForRetry(ms: number, signal: AbortSignal, reconnect = false) {
+  return new Promise<void>((resolve) => {
+    if (signal.aborted) {
+      resolve()
+      return
+    }
+    const finish = () => {
+      clearTimeout(timer)
+      signal.removeEventListener('abort', finish)
+      window.removeEventListener('online', finish)
+      resolve()
+    }
+    const timer = setTimeout(finish, ms)
+    signal.addEventListener('abort', finish, { once: true })
+    if (reconnect) {
+      window.addEventListener('online', finish, { once: true })
+    }
+  })
+}
+
 export function openRoom(id: string, secret: string) {
   const key = `orca.room.${id}`
   const retryKey = `${key}.pending`
   const secure = window.isSecureContext && window.top === window && /^[\da-f-]{36}$/.test(id)
   let token = secure ? secret : ''
+  let nextPostAt = 0
   let retry: Extract<RoomVisit, { kind: 'post' }> | null = null
   try {
     if (secure && !secret) {
@@ -44,6 +65,7 @@ export function openRoom(id: string, secret: string) {
   }
   function forget() {
     token = ''
+    nextPostAt = 0
     remember(null)
     try {
       sessionStorage.removeItem(key)
@@ -57,6 +79,11 @@ export function openRoom(id: string, secret: string) {
     }
     if (request.kind === 'post') {
       remember(request)
+      const delay = Math.ceil(nextPostAt - performance.now())
+      if (delay > 0) {
+        await waitForRetry(delay, signal)
+        signal.throwIfAborted()
+      }
     }
     const response = await fetch(ROOM_VISIT_PATH, {
       method: 'POST',
@@ -89,6 +116,7 @@ export function openRoom(id: string, secret: string) {
     }
     if (request.kind === 'post') {
       remember(null)
+      nextPostAt = performance.now() + Math.min(1000, result.nextPostMs ?? 0)
     }
     try {
       sessionStorage.setItem(key, token)

@@ -1,29 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createNonSecureContextUuid } from '#shared/identifiers/non-secure-context-uuid'
 import type { RoomPage, RoomVisit, RoomVisitResult } from '#shared/bots/groups/bot-group-sharing'
-import { EndedInvitation, RoomBusy, type RoomClient } from './room-client'
+import { EndedInvitation, RoomBusy, waitForRetry, type RoomClient } from './room-client'
 
 type Feed = RoomVisitResult & { page: RoomPage }
-
-function waitForRetry(ms: number, signal: AbortSignal, reconnect = false) {
-  return new Promise<void>((resolve) => {
-    if (signal.aborted) {
-      resolve()
-      return
-    }
-    const finish = () => {
-      clearTimeout(timer)
-      signal.removeEventListener('abort', finish)
-      window.removeEventListener('online', finish)
-      resolve()
-    }
-    const timer = setTimeout(finish, ms)
-    signal.addEventListener('abort', finish, { once: true })
-    if (reconnect) {
-      window.addEventListener('online', finish, { once: true })
-    }
-  })
-}
 
 async function postWithRetry(client: RoomClient, request: RoomVisit, signal: AbortSignal) {
   try {

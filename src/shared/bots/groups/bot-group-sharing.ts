@@ -120,5 +120,6 @@ export type RoomVisitResult = {
   viewer: RoomLink
   online: string[]
   version: string
+  nextPostMs?: number
   page?: RoomPage
 }

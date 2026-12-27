@@ -149,6 +149,7 @@ it('limits guests to one thread and projects only room text, even on a failed ag
 })
 
 it('wakes a waiting reader on a new post and denies the next wait if its link is revoked', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
   const { groups, invite } = sharedRoom()
   const reader = invite('Mina', 'viewer')
   const writer = invite('Lee', 'contributor')
@@ -170,6 +171,13 @@ it('wakes a waiting reader on a new post and denies the next wait if its link is
   await visitRoom(groups, writer.secret, origin, { ...post, targets: [] })
   const received = await waiting
   expect(received.page?.lines.map((line) => line.text)).toEqual([post.text])
+  // Revisions in a busy room must not exhaust the reader's allowance before revocation.
+  for (let i = 0; i < 12; i++) {
+    const update = held(received.version)
+    vi.setSystemTime(Date.now() + 80)
+    groups.changed(ref.groupId)
+    expect((await update).version).toEqual(received.version)
+  }
   const disconnect = new AbortController()
   const aborted = held(received.version, disconnect.signal)
   disconnect.abort()
@@ -177,6 +185,33 @@ it('wakes a waiting reader on a new post and denies the next wait if its link is
   const revoked = held(received.version)
   manageRoomLinks(groups, { ...ref, action: { kind: 'revoke', id: reader.id } }, origin)
   await expect(revoked).rejects.toThrow(RoomAccessDenied)
+})
+
+it('denies repeated connect-and-abort requests even with a valid room version', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  const { groups, invite } = sharedRoom()
+  const reader = invite('Mina', 'viewer')
+  const { version } = await visitRoom(groups, reader.secret, origin, { kind: 'read' })
+  for (let i = 0; i < 9; i++) {
+    const controller = new AbortController()
+    const read = visitRoom(
+      groups,
+      reader.secret,
+      origin,
+      { kind: 'read', version, waitForChange: true },
+      {
+        signal: controller.signal,
+        linkId: reader.id,
+        accepting: () => !controller.signal.aborted,
+        track: (work) => work()
+      }
+    )
+    controller.abort()
+    await expect(read).rejects.toMatchObject({ name: 'AbortError' })
+  }
+  await expect(visitRoom(groups, reader.secret, origin, { kind: 'read' })).rejects.toThrow(
+    RoomRateLimited
+  )
 })
 
 it('admits one attributed post per guest retry and reserves only the selected agent sessions', async () => {
@@ -209,7 +244,7 @@ it('admits one attributed post per guest retry and reserves only the selected ag
   const next = { ...note, messageId: 'db7c1d64-61b5-45d9-96c6-d19b6568a29e' }
   await visitRoom(groups, lee.secret, origin, note)
   await visitRoom(groups, lee.secret, origin, note)
-  await visitRoom(groups, lee.secret, origin, next)
+  expect((await visitRoom(groups, lee.secret, origin, next)).nextPostMs).toBe(1000)
   const last = { ...note, messageId: 'db7c1d64-61b5-45d9-96c6-d19b6568a29f' }
   await expect(visitRoom(groups, lee.secret, origin, last)).rejects.toThrow(RoomRateLimited)
   vi.setSystemTime(Date.now() + 1000)

@@ -35760,6 +35760,8 @@
       "loadFailed": "Could not load pending decisions."
     },
     "room": {
+      "codeLines_one": "{{count}} line of code",
+      "codeLines_other": "{{count}} lines of code",
       "resumeQueue": "Resume {{name}}’s queue",
       "continue": "Continue with {{name}}",
       "resumeFailed": "Couldn’t continue this turn. Check the host and the agent’s latest message.",

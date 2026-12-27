@@ -1,4 +1,5 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
+import { setTimeout as delay } from 'node:timers/promises'
 import type { BotGroup, BotGroupMessage, BotGroupTurn } from '#shared/bots/groups/bot-group'
 import { botGroupTurnReplyText } from '#shared/bots/groups/bot-group'
 import { quietBotResultText } from '#shared/bot-quiet-result'
@@ -45,6 +46,21 @@ type Visitor = {
   page?: { before?: number; version: string; change: number; at: number }
 }
 const visitors = new WeakMap<BotGroupRuntime, Map<string, Visitor>>()
+
+function reserveGuestPost(visitor: Visitor, messageId: string, now: number): void {
+  if (visitor.posting) {
+    throw new RoomRateLimited()
+  }
+  // Allow two messages together, then one per second. Retries preserve their reservation.
+  if (visitor.posted?.messageId !== messageId) {
+    const next = Math.max(now, visitor.posted?.next ?? now)
+    if (next - now > 1000) {
+      throw new RoomRateLimited(next - now - 1000)
+    }
+    visitor.posted = { next: next + 1000, messageId }
+  }
+  visitor.posting = true
+}
 
 function presence(groups: BotGroupRuntime) {
   let current = visitors.get(groups)
@@ -261,14 +277,6 @@ export async function visitRoom(
     ) {
       throw new RoomAccessDenied()
     }
-    if (visitor.posting) {
-      throw new RoomRateLimited()
-    }
-    // Allow two messages together, then one per second. Retries preserve their reservation.
-    const next = Math.max(now, visitor.posted?.next ?? now)
-    if (visitor.posted?.messageId !== messageId && next - now > 1000) {
-      throw new RoomRateLimited(next - now - 1000)
-    }
     const send = async () => {
       await groups.send(
         {
@@ -296,10 +304,7 @@ export async function visitRoom(
         }
       )
     }
-    visitor.posting = true
-    if (visitor.posted?.messageId !== messageId) {
-      visitor.posted = { next: next + 1000, messageId }
-    }
+    reserveGuestPost(visitor, messageId, now)
     try {
       await (context ? context.track(send) : send())
     } finally {
@@ -314,18 +319,21 @@ export async function visitRoom(
     request.kind === 'read' &&
     request.version === previous.version &&
     before === previous.before
-  if (
-    samePage &&
-    request.waitForChange &&
-    context?.signal &&
-    groups.changeVersion === previous.change
-  ) {
-    const wake = waitForGuestChange(groups, grant, context.signal)
-    if (!wake) {
-      throw new RoomRateLimited()
+  const following = samePage && request.waitForChange && context?.signal
+  if (following) {
+    if (groups.changeVersion === previous.change) {
+      const wake = waitForGuestChange(groups, grant, following)
+      if (!wake) {
+        throw new RoomRateLimited()
+      }
+      await wake
     }
-    await wake
-    context.signal.throwIfAborted()
+    following.throwIfAborted()
+    // Coalesce revisions during an active turn. An idle room still wakes immediately.
+    const remaining = previous.at + 64 - Date.now()
+    if (remaining > 0) {
+      await delay(remaining, undefined, { signal: following })
+    }
     current = access()
     visitor.seen = Date.now()
   }
@@ -354,11 +362,19 @@ export async function visitRoom(
   // Revocations and roster edits can commit while the reader holds its snapshot.
   const page = presentPage(groups, access().room, grant, messages)
   const version = hash(JSON.stringify(page))
+  // One credit per server revision. Aborted, repeated and concurrent reads still cost a request.
+  if (following && !following.aborted && visitor.page === previous && change !== previous.change) {
+    visitor.nextRequest = Math.max(Date.now(), visitor.nextRequest - 500)
+  }
   visitor.page = { before, version, change, at: Date.now() }
+  const nextPostMs = (visitor.posted?.next ?? 0) - Date.now() - 1000
   return {
     viewer,
     online: onlineNames,
     version,
+    ...(request.kind === 'post' && nextPostMs > 0
+      ? { nextPostMs: Math.min(1000, nextPostMs) }
+      : {}),
     ...(request.kind === 'read' && request.version === version ? {} : { page })
   }
 }
