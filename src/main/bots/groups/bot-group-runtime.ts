@@ -156,6 +156,7 @@ export {
 /** One host's group rooms: the store plus the per-room queue and in-flight deliveries. */
 export class BotGroupRuntime {
   readonly store: BotGroupStore
+  changeVersion = 0
   private readonly homeFolderIdSet = new Set<string>()
   private homeFolderIdSnapshot: readonly string[] = []
   private ownershipGroupRefsCache:
@@ -183,6 +184,7 @@ export class BotGroupRuntime {
 
   /** Readers re-read; open rooms of `groupId` only, when it is given (a change inside one room). */
   changed(groupId?: string): void {
+    this.changeVersion++
     this.ownershipGroupRefsCache = null
     this.runtime.notifyBotGroupsChanged(groupId === undefined ? undefined : [groupId])
   }

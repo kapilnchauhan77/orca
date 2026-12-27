@@ -9,6 +9,7 @@ import {
   AiVaultSetSearchEnabledParamsSchema
 } from '../ai-vault/search/ai-vault-search-contract'
 import { UsageCallParams } from '../backend/backend-service-contract'
+import { BotGroupLinks, BotGroupResume } from '../bots/groups/bot-group-sharing'
 import {
   BotGroupCreate,
   BotGroupDelete,
@@ -1599,11 +1600,13 @@ export const RPC_PARAMS_BY_METHOD = {
   'bots.googleSetup.write': GoogleSetupWrite,
   'bots.groups.create': BotGroupCreate,
   'bots.groups.delete': BotGroupDelete,
+  'bots.groups.links': BotGroupLinks,
   'bots.groups.list': null,
   'bots.groups.newThread': BotGroupNewThread,
   'bots.groups.read': BotGroupRead,
   'bots.groups.renameThread': BotGroupRenameThread,
   'bots.groups.reorder': BotGroupReorder,
+  'bots.groups.resume': BotGroupResume,
   'bots.groups.send': BotGroupSend,
   'bots.groups.stop': BotGroupStop,
   'bots.groups.turnRows': BotGroupTurnRows,

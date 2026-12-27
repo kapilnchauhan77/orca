@@ -1,3 +1,4 @@
+import type { RequestListener } from 'node:http'
 import {
   createServeNetworkSourceGuard,
   type ServeNetworkSourceOptions
@@ -33,6 +34,7 @@ type WebSocketListenerOptions = {
   pinnedBindHost: string | null
   networkSources: ServeNetworkSourceOptions | null
   webClientRoot: string | undefined
+  roomRequest?: RequestListener
   userDataPath: string
 }
 
@@ -238,6 +240,7 @@ export class WebSocketListener {
       host: options.host,
       port: options.port,
       staticRoot: this.options.webClientRoot,
+      roomRequest: this.options.roomRequest,
       ...this.host.admission.guardSources(this.sourceGuard),
       ...(options.fallbackPort !== undefined ? { fallbackPort: options.fallbackPort } : {}),
       ...(options.preferPinnedPort ? { preferPinnedPort: true } : {}),

@@ -57,7 +57,7 @@ function withoutMovedTurns(messages: readonly BotGroupMessage[]): readonly BotGr
       return [message]
     }
     // The answer names who asked, so a member's line has nothing left to say.
-    return turns.length || message.author.kind === 'owner' ? [{ ...message, turns }] : []
+    return turns.length || message.author.kind !== 'bot' ? [{ ...message, turns }] : []
   })
 }
 

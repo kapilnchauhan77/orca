@@ -10,6 +10,8 @@ import {
   BotGroupRenameThread,
   BotGroupReorder
 } from '../../../../../../shared/bots/groups/bot-group'
+import { BotGroupLinks, BotGroupResume } from '#shared/bots/groups/bot-group-sharing'
+import { isPersonRpcCaller } from '../../../callers/rpc-caller-identity'
 import { discoverStoredBotGroups } from '../../../../../bots/groups/bot-group-runtime-registry'
 import { loadBotSubsystems } from '../../../../construction/bot-subsystems-slot'
 import { loadOrchestrationDbClass } from '../../../../orchestration/db/orchestration-db-class'
@@ -53,7 +55,49 @@ function opensRoomTabOnHost(
   return requested ?? context.caller?.kind === 'paired-device'
 }
 
+function assertRoomManager(context: RpcContext): void {
+  assertBotGroupOwner(context)
+  if (
+    !isPersonRpcCaller(context) ||
+    context.callerScope?.kind === 'bot-share' ||
+    (context.caller?.kind === 'paired-device' &&
+      !context.runtime.botShareDevices?.isOwnerDevice(context.caller.deviceId))
+  ) {
+    throw new Error('Only the host owner can manage this room.')
+  }
+}
+
 export const BOT_GROUP_METHODS = [
+  defineMethod({
+    name: 'bots.groups.links',
+    permission: 'workspace',
+    share: 'not-shared',
+    callers: { phone: 'refused', teammate: 'refused' },
+    params: BotGroupLinks,
+    handler: async (params, context) => {
+      assertRoomManager(context)
+      const groups = await botGroups(context.runtime)
+      const { manageRoomLinks } = await import('../../../../../bots/groups/bot-group-sharing')
+      return manageRoomLinks(
+        groups,
+        params,
+        context.runtime.botShareDevices?.roomWebOrigin?.() ?? null
+      )
+    }
+  }),
+  defineMethod({
+    name: 'bots.groups.resume',
+    permission: 'workspace',
+    share: 'not-shared',
+    callers: { phone: 'execution-host', teammate: 'refused' },
+    params: BotGroupResume,
+    handler: async (params, context) => {
+      assertRoomManager(context)
+      const groups = await botGroups(context.runtime)
+      const { resumeRoomTurn } = await import('../../../../../bots/groups/bot-group-resume')
+      return { messageId: await resumeRoomTurn(groups, params) }
+    }
+  }),
   defineMethod({
     name: 'bots.groups.list',
     permission: 'workspace',

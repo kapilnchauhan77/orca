@@ -5,7 +5,8 @@ import {
   agentTurnVerdict,
   type AgentTurnOutcome
 } from '../../agent-status/lifecycle/agent-turn-outcome'
-import type { BotGroupTurn } from './bot-group-schema'
+import type { BotGroupMessage, BotGroupTurn } from './bot-group-schema'
+import { isBotGroupPersonPost } from './bot-group-turn-takeovers'
 
 export type BotGroupSavedTurnStatus =
   | { workedSeconds: number; verdict?: AgentTurnOutcome }
@@ -122,4 +123,20 @@ export function readBotGroupDisplayTurn(saved: BotGroupTurn, read?: BotGroupLive
     openerKeepsTurn: saved.openerKeepsTurn === true || stretch?.openerKeepsTurn === true,
     workingElsewhere: stretch?.workingElsewhere === true
   }
+}
+
+export function canResumeRoomTurn(message: BotGroupMessage, turn: BotGroupTurn): boolean {
+  return (
+    isBotGroupPersonPost(message) &&
+    !message.command &&
+    !turn.frozenItems &&
+    !turn.revoked &&
+    !turn.error &&
+    (!turn.mailbox || message.answersPerson === true) &&
+    !turn.continuedBy &&
+    !turn.openerKeepsTurn &&
+    (turn.outcome === 'interruption' ||
+      turn.outcome === 'failure' ||
+      turn.outcome === 'unconfirmed')
+  )
 }

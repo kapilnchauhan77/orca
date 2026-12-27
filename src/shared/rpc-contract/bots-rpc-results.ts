@@ -1,3 +1,4 @@
+import type { RoomLinksResult } from '../bots/groups/bot-group-sharing'
 import type { BotRosterEntry } from '../bot-roster'
 import type { BotGroup } from '../bots/groups/bot-group-record-schema'
 import type { BotImportSource } from '../bots/create/bot-import'
@@ -51,6 +52,8 @@ export type BotRpcResults = {
   'bots.composio.key': ComposioKey
   'bots.create': { bot: Bot }
   'bots.discord.state': BotSlackResult<ConnectorDiscordState>
+  'bots.groups.links': RoomLinksResult
+  'bots.groups.resume': { messageId: string }
   'bots.groups.list': { groups: BotGroup[] }
   'bots.import.sources': { sources: BotImportSource[] }
   'bots.list': BotsListAnswer

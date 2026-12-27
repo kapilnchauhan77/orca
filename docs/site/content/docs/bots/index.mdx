@@ -91,6 +91,36 @@ A bot group can include bots from this computer and paired computers. At least o
 
 An automation created from a group room can run in that room. Its member can mention other members in the room as it works; if that member leaves the room, the run is refused. See [Scheduled automations](/docs/cli/automations).
 
+### Share a room with other people
+
+Use a group on a host that serves Orca Web. All agents in the group must run on that host. To work on one repo from several computers, give those agents access to the same checkout on the host. Agree on which files each agent will edit. Orca shares the conversation and runs the agents on the host. It does not sync local clones or merge conflicting edits.
+
+1. Open the group or the specific thread you want to share. Select **Share** in the room header.
+2. Enter a guest name. Choose **Viewer** to let someone read, or **Contributor** to let them post and ask agents to work. Pick an expiry of one hour, one day or seven days.
+3. Check that the **Orca Web address** is reachable from the guest's browser. Select **Create link**, then copy the private link and give it to that person. Create a separate link for each guest.
+
+The guest opens the link in a desktop or mobile browser. Everyone in the room sees the same posts, saved replies and guest names. To send one request to several agents, select their names under **Ask agents**. Clear the selection to post a note without starting a turn. Agents can read those notes as context later. When people ask the same agent at once, the requests queue in that agent's session.
+
+Anyone holding a link can use its name and role. Orca does not verify the guest’s identity. **Give contributor links only to people you trust with the agents’ files, tools, accounts and usage costs.** Even a viewer can read earlier messages and future replies, which may contain sensitive information. Other threads, attachment downloads, tool logs and host controls stay outside the guest view.
+
+Open **Share** to see active links and revoke access. Changing the group's membership ends its links. Revocation stops new requests and reads. It does not cancel work already accepted or retract copies people have saved. **Leave** clears the link from that browser tab.
+
+### Connect from a second computer
+
+The suggested loopback address works on the host. On another computer that already has SSH access, forward the port shown in **Share**. For example, if it shows `http://127.0.0.1:6768`, run the following on the second computer and leave it running while you use the link.
+
+```sh
+ssh -N -L 127.0.0.1:6768:127.0.0.1:6768 user@host
+```
+
+For guests without SSH access, use a dedicated HTTPS origin you control and enter that origin before creating the link. The reverse proxy must run on the host and connect to Orca on loopback. Forward only `GET /web-index.html`, `GET /assets/*` and `POST /api/room`. Preserve the `Origin`, `Authorization` and `X-Orca-Room` headers. Disable request logging of credentials, caching of room responses and WebSocket upgrades. Do not expose the pairing service. Creating a link opens no additional port.
+
+### Pick up after a disconnect or restart
+
+Keep the host online for live updates. Closing a guest tab leaves accepted work on the host. Reopen the invitation to catch up. After a restart, use the same web address and port so existing links still reach the room.
+
+If Orca holds a member's queued requests after a restart, the owner can **Resume** that agent's queue in the room header. For an interrupted or failed task, **Continue with** sends one follow-up to the original agent in its existing session. It asks the agent to check prior results before continuing. Review any external changes first, especially when a tool may already have completed. If the agent has moved on or been replaced, send a new request.
+
 ## Put it on a schedule
 
 Ask the bot in chat to do something on a schedule ("every weekday at 9") or when something happens ("when a pull request is opened in acme/web"). It sets up the automation and tells you where it runs and where the results go. The automation shows in the bot's panel, where you can pause or resume it.

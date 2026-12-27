@@ -34,7 +34,7 @@ const say = (text: string): AgentJournalItemBody => ({
   blocks: [{ type: 'text', text }]
 })
 
-function room() {
+function room(notifyBotGroupsChanged: () => void = () => {}) {
   const directory = mkdtempSync(join(tmpdir(), 'orca-room-final-reply-'))
   const path = join(directory, 'orchestration.db')
   let db = new OrchestrationDb(path)
@@ -54,7 +54,7 @@ function room() {
         { id: 'bot-2', name: 'Eve', avatar: null, agent: 'claude' }
       ]
     },
-    notifyBotGroupsChanged: () => {}
+    notifyBotGroupsChanged
   }
   // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: settlement and history only use these runtime ports.
   const groups = runtimeBotGroups(runtime as unknown as OrcaRuntimeService)
@@ -93,7 +93,17 @@ function room() {
 }
 
 it('replays an ordinary reply below what came since and hands it off once on veto', async () => {
-  const { groups, store, groupId, append } = room()
+  const delivered = Promise.withResolvers<void>()
+  const { groups, store, groupId, append } = room(() => {
+    const turn = store.message('handoff:original:bot-1')?.turns[0]
+    if (turn && store.pendingContext(turn.operationId) === null) {
+      delivered.resolve()
+    }
+  })
+  journal.mockResolvedValue({ snapshot: { items: [], submissions: [] } })
+  onTestFinished(() => {
+    journal.mockReset()
+  })
   await resumeBotGroupReplies(groups, () => true)
   append('original')
   journal.mockResolvedValueOnce({ snapshot: snapshot('original', 'success', say('@Bob finish')) })
@@ -112,10 +122,10 @@ it('replays an ordinary reply below what came since and hands it off once on vet
   })
   store.setLatest(groupId, { authorName: null, text: later.text, at: 30 }, { post: later.sequence })
   clearHostQuitPending()
-  await vi.waitFor(() => {
-    expect(store.message('reply:original')?.turns[0].handedOff).toEqual(['bot-1'])
-    expect(groups.deliveries.size).toBe(0)
-  })
+  await delivered.promise
+  await vi.waitFor(() => expect(groups.deliveries.size).toBe(0))
+  expect(store.message('reply:original')?.turns[0].handedOff).toEqual(['bot-1'])
+  expect(store.pendingReplyIntents(0)).toEqual([])
   expect(store.messages(groupId).filter((line) => line.mentioned)).toHaveLength(1)
   expect(store.listing()[0].latest?.text).toBe('@Bob finish')
 })

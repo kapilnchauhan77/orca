@@ -29,7 +29,7 @@ export function isBotGroupPersonPost(
   >
 ): boolean {
   return (
-    (message.author.kind === 'owner' || message.answersPerson === true) &&
+    (message.author.kind !== 'bot' || message.answersPerson === true) &&
     message.automationRun === undefined &&
     message.memorySource === undefined &&
     message.fromItems !== true &&

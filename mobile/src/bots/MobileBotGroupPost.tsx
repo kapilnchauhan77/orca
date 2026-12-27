@@ -2,14 +2,19 @@ import type { BotGroupRoomRow } from '../../../src/shared/bots/groups/bot-group-
 // One post in a group room: the owner's message or a member's request line, the turns it started, and
 // its questions to bots on paired computers.
 import { useCallback, useMemo, useSyncExternalStore, type ComponentProps } from 'react'
-import { View } from 'react-native'
+import { Text, View } from 'react-native'
+import { useMobileTranslation } from '../i18n/use-mobile-translation'
 import { botGroupOwnerMessageBlocks } from '../../../src/shared/bots/groups/bot-group'
 import type { NativeChatMessage } from '../../../src/shared/native-chat/native-chat-types'
 import { stripSentImagePromptMarkers } from '../../../src/shared/native-chat/transcript/images/native-chat-sent-image-prompt-markers'
 import { MobileNativeChatOpenFileContext } from '../session/native-chat/links/mobile-native-chat-open-file-context'
 import { MobileNativeChatMessage } from '../session/native-chat/transcript/messages/MobileNativeChatMessage'
 import { MobileNativeChatMessageTime } from '../session/native-chat/transcript/messages/MobileNativeChatMessageTime'
-import { stylesSheet as messageStylesSheet } from '../session/native-chat/transcript/messages/mobile-native-chat-message-styles'
+import {
+  chatMetaType,
+  chatRowType,
+  stylesSheet as messageStylesSheet
+} from '../session/native-chat/transcript/messages/mobile-native-chat-message-styles'
 import { spacing } from '../theme/mobile-theme'
 import { themedStyleSheet, useThemedStyles } from '../theme/themed-styles'
 import type { RpcClient } from '../transport/rpc/rpc-client-contract'
@@ -75,6 +80,7 @@ export function MobileBotGroupPost({
   onReply: (botId: string) => void
   onOpenFile: (botId: string, path: string) => void
 }) {
+  const t = useMobileTranslation()
   const messageStyles = useThemedStyles(messageStylesSheet)
   const styles = useThemedStyles(stylesSheet)
   // Memoized on message alone so pinch-zoom fontScale steps never rescan text or rebuild blocks.
@@ -97,7 +103,17 @@ export function MobileBotGroupPost({
   }, [message])
   return (
     <View ref={(view) => (view ? jump.drawn(message.id, view) : undefined)}>
-      {message.detached ? null : ownerMessage ? (
+      {message.detached ? null : message.author.kind === 'guest' ? (
+        <View style={styles.guest}>
+          <Text style={[styles.guestLabel, chatMetaType(fontScale)]}>
+            {t('bots.room.guest', '{{name}} · Guest', { name: message.author.name })}
+          </Text>
+          <Text selectable style={[styles.guestText, chatRowType(fontScale)]}>
+            {message.text}
+          </Text>
+          <MobileNativeChatMessageTime timestamp={message.createdAt} fontScale={fontScale} />
+        </View>
+      ) : ownerMessage ? (
         <View style={styles.owner}>
           <MobileNativeChatMessage message={ownerMessage} fontScale={fontScale} withoutMeta />
           {/* A room is read later, so your own posts keep their time, as the bots' turns do. */}
@@ -138,7 +154,10 @@ export function MobileBotGroupPost({
   )
 }
 
-const stylesSheet = themedStyleSheet(() => ({
+const stylesSheet = themedStyleSheet((colors) => ({
+  guest: { paddingHorizontal: spacing.lg, paddingTop: spacing.lg, gap: spacing.xs },
+  guestLabel: { color: colors.textMuted },
+  guestText: { color: colors.textSecondary },
   owner: { paddingTop: spacing.lg },
   ownerTime: {
     alignSelf: 'flex-end',

@@ -1,3 +1,4 @@
+import { BotGroupShareDialog } from './BotGroupShareDialog'
 import { botRefKey } from '@/lib/bot-hosts'
 import type { BotGroup } from '../../../../../shared/bots/groups/bot-group'
 import { botGroupFaces } from '../../../../../shared/bots/groups/bot-group-face-layout'
@@ -6,9 +7,11 @@ import { useBotGroupMembers } from './use-bot-group-members'
 
 export function BotGroupChatHeader({
   group,
+  threadId,
   title
 }: {
   group: BotGroup
+  threadId?: string
   title: string
 }): React.JSX.Element {
   const members = useBotGroupMembers(group)
@@ -30,6 +33,7 @@ export function BotGroupChatHeader({
       >
         {title}
       </h2>
+      <BotGroupShareDialog key={threadId ?? group.id} group={group} threadId={threadId} />
     </header>
   )
 }

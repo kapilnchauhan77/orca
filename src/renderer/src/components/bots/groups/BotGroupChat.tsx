@@ -1,3 +1,4 @@
+import { BotGroupContinuations } from './BotGroupContinuations'
 import { BotGroupStart } from './BotGroupChatStart'
 import { botTarget, callBotRpc } from '@/lib/bot-hosts'
 import { botGroupReplyDraft } from '../../../../../shared/bots/groups/bot-group-mentions'
@@ -291,8 +292,16 @@ export function BotGroupChat({
               />
             ))
           : null}
-        {group && roomName && !surface.find.isOpen && (messages.length > 0 || pendingRow) ? (
-          <BotGroupChatHeader group={group} title={roomName} />
+        {group && roomName && !surface.find.isOpen ? (
+          <>
+            <BotGroupChatHeader group={group} threadId={threadId} title={roomName} />
+            <BotGroupContinuations
+              group={group}
+              threadId={threadId}
+              messages={loaded}
+              sessions={sessions}
+            />
+          </>
         ) : null}
         <NativeChatDockTranscript>
           <NativeChatMentionNamesContext.Provider value={mentionNames}>
