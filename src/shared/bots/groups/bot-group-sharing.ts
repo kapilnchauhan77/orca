@@ -65,7 +65,8 @@ export const RoomVisit = lazyZodSchema(() =>
     z.strictObject({
       kind: z.literal('read'),
       before: z.number().int().positive().optional(),
-      version: z.string().max(100).optional()
+      version: z.string().max(100).optional(),
+      waitForChange: z.boolean().optional()
     }),
     z.strictObject({
       kind: z.literal('post'),

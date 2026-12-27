@@ -58,6 +58,8 @@ export function roomWebRequests(
       return
     }
     request.setTimeout(10_000, () => request.destroy())
+    const closed = new AbortController()
+    response.once('close', () => closed.abort())
     const accepting = () => !admission.isFenced && !response.destroyed
     const handle = async () => {
       const input = await readBody(request)
@@ -75,6 +77,7 @@ export function roomWebRequests(
       try {
         const result = await visitRoom(groups, secret, origin, input, {
           linkId,
+          signal: closed.signal,
           accepting,
           track: (work) => admission.trackRequest(work)
         })
@@ -86,6 +89,10 @@ export function roomWebRequests(
           refuse(response, 503)
         }
       } catch (error) {
+        if (error instanceof RoomRateLimited && !admission.isFenced && !response.destroyed) {
+          response.setHeader('Retry-After', '1')
+          response.setHeader('X-Orca-Retry-Ms', String(Math.min(1000, error.retryMs)))
+        }
         refuse(
           response,
           admission.isFenced

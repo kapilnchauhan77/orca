@@ -7,6 +7,11 @@ import {
 export type RoomClient = ReturnType<typeof openRoom>
 
 export class EndedInvitation extends Error {}
+export class RoomBusy extends Error {
+  constructor(readonly retryMs: number) {
+    super('Room busy')
+  }
+}
 
 export function openRoom(id: string, secret: string) {
   const key = `orca.room.${id}`
@@ -70,6 +75,10 @@ export function openRoom(id: string, secret: string) {
     if (response.status === 403) {
       forget()
       throw new EndedInvitation()
+    }
+    if (response.status === 429) {
+      const delay = Number(response.headers.get('X-Orca-Retry-Ms')) || 500
+      throw new RoomBusy(Math.min(1000, Math.max(50, delay)))
     }
     if (!response.ok) {
       throw new Error('Room unavailable')

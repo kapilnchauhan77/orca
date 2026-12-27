@@ -19,6 +19,7 @@ import { hasAttachmentStoreReference } from '../chats/bot-attachment-images'
 import { botGroupRoomTitle } from './bot-group-member-chat-names'
 import { maskStorePaths } from './bot-group-store-path-mask'
 import { presentBotGroupPageMessage } from './bot-group-turn-rows'
+import { waitForGuestChange, wakeGuestReads } from './bot-group-guest-waits'
 import type { BotGroupRuntime } from './bot-group-runtime'
 
 const hash = (value: string) => createHash('sha256').update(value).digest('hex')
@@ -30,14 +31,17 @@ const roster = (room: BotGroup) =>
   )
 
 export class RoomAccessDenied extends Error {}
-export class RoomRateLimited extends Error {}
+export class RoomRateLimited extends Error {
+  constructor(readonly retryMs = 500) {
+    super('Room busy')
+  }
+}
 
 type Visitor = {
   seen: number
-  posted?: { at: number; messageId: string }
+  posted?: { next: number; messageId: string }
   posting?: boolean
-  window: number
-  requests: number
+  nextRequest: number
   page?: { before?: number; version: string; change: number; at: number }
 }
 const visitors = new WeakMap<BotGroupRuntime, Map<string, Visitor>>()
@@ -81,6 +85,7 @@ export function manageRoomLinks(
   let invitation: string | undefined
   if (action.kind === 'revoke') {
     links.remove(ref, action.id)
+    wakeGuestReads(groups, ref.groupId)
   } else if (action.kind === 'create') {
     groups.runtime.bots.assertEnabled()
     if (
@@ -218,6 +223,7 @@ export async function visitRoom(
   request: RoomVisit,
   context?: {
     linkId: string
+    signal?: AbortSignal
     accepting: () => boolean
     track: (post: () => Promise<void>) => Promise<void>
   }
@@ -237,14 +243,12 @@ export async function visitRoom(
   const { grant, room } = current
   const online = presence(groups)
   const now = Date.now()
-  const visitor: Visitor = online.get(grant.id) ?? { seen: now, window: now, requests: 0 }
-  if (now - visitor.window >= 5000) {
-    visitor.window = now
-    visitor.requests = 0
+  const visitor: Visitor = online.get(grant.id) ?? { seen: now, nextRequest: now }
+  // Refill one request every 500ms so a burst of notifications can't stall reads for 5s.
+  if (visitor.nextRequest - now > 4500) {
+    throw new RoomRateLimited(visitor.nextRequest - now - 4500)
   }
-  if (++visitor.requests > 10) {
-    throw new RoomRateLimited()
-  }
+  visitor.nextRequest = Math.max(now, visitor.nextRequest) + 500
   visitor.seen = now
   online.set(grant.id, visitor)
   if (request.kind === 'post') {
@@ -257,11 +261,13 @@ export async function visitRoom(
     ) {
       throw new RoomAccessDenied()
     }
-    if (
-      visitor.posting ||
-      (visitor.posted && now - visitor.posted.at < 1000 && visitor.posted.messageId !== messageId)
-    ) {
+    if (visitor.posting) {
       throw new RoomRateLimited()
+    }
+    // Allow two messages together, then one per second. Retries preserve their reservation.
+    const next = Math.max(now, visitor.posted?.next ?? now)
+    if (visitor.posted?.messageId !== messageId && next - now > 1000) {
+      throw new RoomRateLimited(next - now - 1000)
     }
     const send = async () => {
       await groups.send(
@@ -291,7 +297,9 @@ export async function visitRoom(
       )
     }
     visitor.posting = true
-    visitor.posted = { at: now, messageId }
+    if (visitor.posted?.messageId !== messageId) {
+      visitor.posted = { next: next + 1000, messageId }
+    }
     try {
       await (context ? context.track(send) : send())
     } finally {
@@ -299,22 +307,35 @@ export async function visitRoom(
     }
     current = access()
   }
+  const previous = visitor.page
+  const before = request.kind === 'read' ? request.before : undefined
+  const samePage =
+    previous &&
+    request.kind === 'read' &&
+    request.version === previous.version &&
+    before === previous.before
+  if (
+    samePage &&
+    request.waitForChange &&
+    context?.signal &&
+    groups.changeVersion === previous.change
+  ) {
+    const wake = waitForGuestChange(groups, grant, context.signal)
+    if (!wake) {
+      throw new RoomRateLimited()
+    }
+    await wake
+    context.signal.throwIfAborted()
+    current = access()
+    visitor.seen = Date.now()
+  }
   const links = listLinks(groups, grant, current.room, current.grants)
   const viewer = links.find((link) => link.id === grant.id)
   if (!viewer) {
     throw new RoomAccessDenied()
   }
   const onlineNames = links.filter((link) => link.online).map((link) => link.name)
-  const previous = visitor.page
-  const before = request.kind === 'read' ? request.before : undefined
-  if (
-    previous &&
-    request.kind === 'read' &&
-    request.version === previous.version &&
-    before === previous.before &&
-    groups.changeVersion === previous.change &&
-    now - previous.at < 10_000
-  ) {
+  if (samePage && groups.changeVersion === previous.change && Date.now() - previous.at < 10_000) {
     return { viewer, online: onlineNames, version: previous.version }
   }
   const change = groups.changeVersion
@@ -333,7 +354,7 @@ export async function visitRoom(
   // Revocations and roster edits can commit while the reader holds its snapshot.
   const page = presentPage(groups, access().room, grant, messages)
   const version = hash(JSON.stringify(page))
-  visitor.page = { before, version, change, at: now }
+  visitor.page = { before, version, change, at: Date.now() }
   return {
     viewer,
     online: onlineNames,

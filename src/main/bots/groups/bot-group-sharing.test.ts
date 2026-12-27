@@ -3,7 +3,7 @@ import { setStructuredAgentSessionHost } from '../../native-chat/agent-session-w
 import { createQueuedMessageTestRig } from '../../native-chat/agent-session-wire/host/testing/structured-agent-session-queued-message-rig.test-fixture'
 import { eventually } from '../../native-chat/agent-session-wire/host/testing/structured-agent-session-queued-message-rig-provider.test-fixture'
 import { room, setup } from './bot-group-recovery.test-fixture'
-import { manageRoomLinks, RoomAccessDenied, visitRoom } from './bot-group-sharing'
+import { manageRoomLinks, RoomAccessDenied, RoomRateLimited, visitRoom } from './bot-group-sharing'
 import { resumeRoomTurn } from './bot-group-resume'
 import type { RoomLink } from '#shared/bots/groups/bot-group-sharing'
 
@@ -148,6 +148,37 @@ it('limits guests to one thread and projects only room text, even on a failed ag
   )
 })
 
+it('wakes a waiting reader on a new post and denies the next wait if its link is revoked', async () => {
+  const { groups, invite } = sharedRoom()
+  const reader = invite('Mina', 'viewer')
+  const writer = invite('Lee', 'contributor')
+  const held = (version: string, signal = new AbortController().signal) =>
+    visitRoom(
+      groups,
+      reader.secret,
+      origin,
+      { kind: 'read', version, waitForChange: true },
+      {
+        linkId: reader.id,
+        accepting: () => !signal.aborted,
+        signal,
+        track: (work) => work()
+      }
+    )
+  const initial = await visitRoom(groups, reader.secret, origin, { kind: 'read' })
+  const waiting = held(initial.version)
+  await visitRoom(groups, writer.secret, origin, { ...post, targets: [] })
+  const received = await waiting
+  expect(received.page?.lines.map((line) => line.text)).toEqual([post.text])
+  const disconnect = new AbortController()
+  const aborted = held(received.version, disconnect.signal)
+  disconnect.abort()
+  await expect(aborted).rejects.toMatchObject({ name: 'AbortError' })
+  const revoked = held(received.version)
+  manageRoomLinks(groups, { ...ref, action: { kind: 'revoke', id: reader.id } }, origin)
+  await expect(revoked).rejects.toThrow(RoomAccessDenied)
+})
+
 it('admits one attributed post per guest retry and reserves only the selected agent sessions', async () => {
   vi.useFakeTimers({ toFake: ['Date'] })
   const { groups, store, invite } = sharedRoom()
@@ -174,6 +205,17 @@ it('admits one attributed post per guest retry and reserves only the selected ag
     ['bot-group-member-scout', 'bot-group-member-forge'],
     []
   ])
+  const note = { ...post, targets: [], messageId: 'db7c1d64-61b5-45d9-96c6-d19b6568a29d' }
+  const next = { ...note, messageId: 'db7c1d64-61b5-45d9-96c6-d19b6568a29e' }
+  await visitRoom(groups, lee.secret, origin, note)
+  await visitRoom(groups, lee.secret, origin, note)
+  await visitRoom(groups, lee.secret, origin, next)
+  const last = { ...note, messageId: 'db7c1d64-61b5-45d9-96c6-d19b6568a29f' }
+  await expect(visitRoom(groups, lee.secret, origin, last)).rejects.toThrow(RoomRateLimited)
+  vi.setSystemTime(Date.now() + 1000)
+  await visitRoom(groups, lee.secret, origin, last)
+  await visitRoom(groups, lee.secret, origin, last)
+  expect(store.roomMessages('release', 'blue')).toHaveLength(5)
 })
 
 it('keeps guest attribution across an older host writing the post back', async () => {

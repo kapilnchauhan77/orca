@@ -20,6 +20,7 @@ import { folderWorkspaceKey } from '../../../shared/workspace/identity/workspace
 import { botGroupRuntimes } from './bot-group-runtime-registry'
 import { notifyLocalBotOwnershipGone } from '../../persistence/window-ownership-item-gone'
 import { BotGroupStore } from './bot-group-store'
+import { wakeGuestReads } from './bot-group-guest-waits'
 import { QueuedMessageAdmissionUnavailableError } from '../../native-chat/agent-session-journal/queued-messages/queued-message-consume-error'
 import {
   assertGroupQueuedMessageAllowed,
@@ -185,6 +186,7 @@ export class BotGroupRuntime {
   /** Readers re-read; open rooms of `groupId` only, when it is given (a change inside one room). */
   changed(groupId?: string): void {
     this.changeVersion++
+    wakeGuestReads(this, groupId)
     this.ownershipGroupRefsCache = null
     this.runtime.notifyBotGroupsChanged(groupId === undefined ? undefined : [groupId])
   }
