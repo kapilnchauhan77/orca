@@ -18,6 +18,7 @@ import {
   SelectTrigger,
   SelectValue
 } from '@/components/ui/select'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useIntlLocale, useTranslate } from '@/i18n/use-translate'
 import { callBotRpc } from '@/lib/bot-hosts'
 import { refreshRoomWhileOpen } from '@/lib/bot-group-room-refresh'
@@ -35,14 +36,21 @@ type Props = { group: BotGroup; threadId?: string }
 export function BotGroupShareDialog({ group, threadId }: Props) {
   const t = useTranslate()
   const [open, setOpen] = useState(false)
+  const label = t('bots.room.share', 'Share')
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        <Button variant="chat-ghost" size="xs">
-          <Share2 className="size-3.5" />
-          {t('bots.room.share', 'Share')}
-        </Button>
-      </DialogTrigger>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <DialogTrigger asChild>
+            <Button type="button" variant="chat-ghost" size="icon-xs" aria-label={label}>
+              <Share2 className="size-3.5" />
+            </Button>
+          </DialogTrigger>
+        </TooltipTrigger>
+        <TooltipContent side="top" sideOffset={4}>
+          {label}
+        </TooltipContent>
+      </Tooltip>
       {open && <RoomLinks key={threadId ?? group.id} group={group} threadId={threadId} />}
     </Dialog>
   )
