@@ -13,6 +13,7 @@ import type {
   RoomVisitResult
 } from '#shared/bots/groups/bot-group-sharing'
 import type { RoomGrant } from '../../runtime/orchestration/db/bot-groups/bot-group-links-db'
+import { decodeBotGroupMessageRow } from '../../runtime/orchestration/db/bot-groups/bot-group-messages-db'
 import { orchestrationReader } from '../../runtime/orchestration/db/reader-worker/orchestration-reader-client'
 import { hasAttachmentStoreReference } from '../chats/bot-attachment-images'
 import { botGroupRoomTitle } from './bot-group-member-chat-names'
@@ -318,13 +319,17 @@ export async function visitRoom(
   }
   const change = groups.changeVersion
   const { groupId, threadId } = grant
+  const rows = await orchestrationReader().read(groups.db, 'roomGuestMessages', {
+    groupId,
+    threadId,
+    limit: 41,
+    before
+  })
   const messages =
-    (await orchestrationReader().read(groups.db, 'roomGuestMessages', {
-      groupId,
-      threadId,
-      limit: 41,
-      before
-    })) ?? groups.store.roomMessages(groupId, threadId, 41, before)
+    rows?.map(decodeBotGroupMessageRow) ?? groups.store.roomMessages(groupId, threadId, 41, before)
+  if (messages.some((message) => message.groupId !== groupId || message.threadId !== threadId)) {
+    throw new RoomAccessDenied()
+  }
   // Revocations and roster edits can commit while the reader holds its snapshot.
   const page = presentPage(groups, access().room, grant, messages)
   const version = hash(JSON.stringify(page))

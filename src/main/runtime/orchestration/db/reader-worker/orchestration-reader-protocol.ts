@@ -1,5 +1,4 @@
 // Electron-free: shared by the orchestration reader thread and its client.
-import type { BotGroupMessage } from '#shared/bots/groups/bot-group'
 import type { ConnectorWorkerCandidates } from '../connector-workers/connector-worker-candidates'
 import type {
   WorkerTerminalListPageReadArgs,
@@ -37,7 +36,7 @@ import type {
 export type OrchestrationReads = {
   roomGuestMessages: {
     args: { groupId: string; threadId?: string; before?: number; limit: number }
-    value: BotGroupMessage[] | null
+    value: Record<string, unknown>[] | null
   }
   peerWorkerReportPage: {
     args: Parameters<typeof readPeerWorkerReportPage>[1]

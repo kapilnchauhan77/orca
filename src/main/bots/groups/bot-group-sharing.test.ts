@@ -94,7 +94,7 @@ it('keeps a queued guest request on its original agent across a native session c
 })
 
 it('limits guests to one thread and projects only room text, even on a failed agent turn', async () => {
-  const { groups, store, invite } = sharedRoom()
+  const { groups, store, db, invite } = sharedRoom()
   const { secret } = invite('Mina', 'viewer')
   const message = {
     id: 'private',
@@ -140,6 +140,12 @@ it('limits guests to one thread and projects only room text, even on a failed ag
   ])
   expect(JSON.stringify(result)).not.toContain('private')
   expect(store.messages('release').length).toBe(2)
+  db.db.exec(
+    "UPDATE bot_group_messages SET record=json_set(record, '$.groupId', 'another-room') WHERE id='public'"
+  )
+  await expect(visitRoom(groups, secret, origin, { kind: 'read' })).rejects.toThrow(
+    RoomAccessDenied
+  )
 })
 
 it('admits one attributed post per guest retry and reserves only the selected agent sessions', async () => {

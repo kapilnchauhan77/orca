@@ -5,6 +5,7 @@ import {
 } from '../../../../../shared/bots/groups/bot-group-schema'
 import { lazyZodSchema } from '../../../../../shared/schema/lazy-zod-schema'
 import type { BotGroupMessage, BotGroupTurn } from '../../../../../shared/bots/groups/bot-group'
+import { BOT_GROUP_ROOM_READ } from './bot-group-room-read'
 
 const MessageRecordSchema = lazyZodSchema(() =>
   BotGroupMessageSchema.omit({ sequence: true }).extend({
@@ -40,21 +41,25 @@ export function runBotGroupTransaction(db: Database.Database, work: () => void):
   }
 }
 
+export function decodeBotGroupMessageRow(row: Record<string, unknown>): BotGroupMessage {
+  const { guestAuthor, ...message } = MessageRecordSchema.parse(JSON.parse(String(row.record)))
+  if (guestAuthor) {
+    message.author = guestAuthor
+    delete message.fromChat
+  }
+  return { ...message, sequence: Number(row.sequence) }
+}
+
 export class BotGroupMessageStore {
   constructor(private readonly db: Database.Database) {}
 
   private messageRowFromDb(row: Record<string, unknown>): BotGroupMessage {
-    const { guestAuthor, ...message } = MessageRecordSchema.parse(JSON.parse(String(row.record)))
-    if (guestAuthor) {
-      message.author = guestAuthor
-      delete message.fromChat
-    }
+    const message = decodeBotGroupMessageRow(row)
     const workers = this.db.prepare(
       'SELECT dispatch_id FROM bot_group_worker_operations WHERE operation_id = ? ORDER BY rowid'
     )
     return {
       ...message,
-      sequence: Number(row.sequence),
       turns: message.turns.map(({ workerDispatchIds: _stored, ...turn }) => {
         const dispatchIds = workers
           .all(turn.operationId)
@@ -91,10 +96,7 @@ export class BotGroupMessageStore {
     beforeSequence = Number.MAX_SAFE_INTEGER
   ): BotGroupMessage[] {
     return this.db
-      .prepare(
-        `SELECT sequence, record FROM bot_group_messages WHERE group_id = ? AND sequence < ?
-         AND coalesce(json_extract(record, '$.threadId'), '') = ? ORDER BY sequence DESC LIMIT ?`
-      )
+      .prepare(BOT_GROUP_ROOM_READ)
       .all(groupId, beforeSequence, threadId ?? '', limit)
       .toReversed()
       .map((row) => this.messageRowFromDb(row))
