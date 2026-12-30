@@ -154,6 +154,10 @@ export class BotGroupStore {
     return this.backend.messages.listBotGroupRoomMessages(groupId, threadId, limit, beforeSequence)
   }
 
+  get links(): BotGroupDb['links'] {
+    return this.backend.links
+  }
+
   get roomReplies(): BotGroupReplyStore {
     return this.backend.replies
   }
@@ -172,8 +176,8 @@ export class BotGroupStore {
     return this.backend.messages.getBotGroupRemoteAskMessage(requestId)
   }
 
-  operationMessage(operationId: string): BotGroupMessage | null {
-    return this.backend.messages.getBotGroupOperationMessage(operationId)
+  operationMessage(operationId: string, latestFor?: string): BotGroupMessage | null {
+    return this.backend.messages.getBotGroupOperationMessage(operationId, latestFor)
   }
 
   /** Stores a post with each turn's pending context, owed until native admission. */
@@ -193,7 +197,11 @@ export class BotGroupStore {
       stored = this.append(message, contexts)
       this.setLatest(
         stored.groupId,
-        { authorName: null, text: sidebarPreview(stored), at: stored.createdAt },
+        {
+          authorName: stored.author.kind === 'guest' ? stored.author.name : null,
+          text: sidebarPreview(stored),
+          at: stored.createdAt
+        },
         { post: stored.sequence }
       )
     })

@@ -38,6 +38,12 @@ import { presentBotGroupPageMessage } from './bot-group-turn-rows'
 export type SendBotGroupMessageOptions = {
   /** This host's own window sent: local dropped images are copied into the store. */
   local?: boolean
+  /** Internal text posts select the exact seats independently of the room default and slash commands. */
+  targeted?: {
+    author: Exclude<BotGroupMessage['author'], { kind: 'bot' }>
+    targets: string[]
+    check: () => void
+  }
 }
 
 export async function sendBotGroupMessage(
@@ -48,12 +54,19 @@ export async function sendBotGroupMessage(
   // The remote questions of a post stored by this call; a replayed send dispatches none.
   let remoteBodies: Map<string, string> | null = null
   const message = await runKeyedSerializedOperation(groups.queues, input.groupId, async () => {
+    const targeted = options.targeted
+    const author = targeted?.author ?? { kind: 'owner' }
     const existing = groups.store.message(input.messageId)
     if (existing) {
       if (
         existing.groupId !== input.groupId ||
         existing.threadId !== input.threadId ||
         existing.text !== input.text ||
+        existing.author.kind !== author.kind ||
+        (existing.author.kind === 'guest' &&
+          author.kind === 'guest' &&
+          (existing.author.id !== author.id ||
+            JSON.stringify(existing.author.targets) !== JSON.stringify(author.targets))) ||
         (existing.images?.length ?? 0) !== (input.images?.length ?? 0)
       ) {
         throw new BotFailureError('groupMessageIdReused')
@@ -72,7 +85,10 @@ export async function sendBotGroupMessage(
       group.members.map((member) => member.botId)
     )
     const requestedImages = input.images ?? []
-    const { audience, command } = botGroupPostReach(input.text, requestedImages.length, group, bots)
+    targeted?.check()
+    const { audience, command } = targeted
+      ? { audience: targeted.targets, command: undefined }
+      : botGroupPostReach(input.text, requestedImages.length, group, bots)
     if (requestedImages.length > 0 || hasAttachmentStoreReference(input.text)) {
       await groups.runtime.parts.chatHost.ensureStructuredAgentSessionHost().catch(() => undefined)
     }
@@ -86,13 +102,15 @@ export async function sendBotGroupMessage(
       input.text,
       requestedImages
     )
-    const { turns, contexts, history, completed } = await reserveGroupTurns(
-      groups,
-      group,
-      input.threadId,
-      bots,
-      audience
-    )
+    const { turns, contexts, history, completed } =
+      targeted && audience.length === 0
+        ? {
+            turns: [],
+            contexts: new Map<string, string>(),
+            history: [],
+            completed: new Map<string, string>()
+          }
+        : await reserveGroupTurns(groups, group, input.threadId, bots, audience)
     const remote = remoteAsksFor(
       group,
       audience,
@@ -102,12 +120,14 @@ export async function sendBotGroupMessage(
       groups.store.get(group.id).name,
       (id) => groups.store.message(id)
     )
+    // A link may have been revoked or expired during the journal reads.
+    targeted?.check()
     const stored = groups.store.append(
       {
         id: input.messageId,
         groupId: group.id,
         ...(input.threadId ? { threadId: input.threadId } : {}),
-        author: { kind: 'owner' },
+        author,
         text: input.text,
         ...(input.followUps ? { followUps: input.followUps } : {}),
         ...(images.length > 0 ? { images } : {}),
@@ -205,7 +225,7 @@ export async function deliverTurn(
         operationId: turn.operationId,
         expectedRuntimeFence: host.deps.store.requireWritableRecord(turn.sessionId).lease
           .runtimeFence,
-        // A person's card waits for Resume after a restart or failure, which no room offers.
+        // Hold a person's queued request until the room owner resumes it after a restart.
         ...(!run && !message.command && isBotGroupPersonPost(message)
           ? { personsMessage: true }
           : {}),

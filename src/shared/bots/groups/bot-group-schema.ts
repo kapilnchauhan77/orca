@@ -126,6 +126,15 @@ export const BotGroupMessageImageSchema = lazyZodSchema(() =>
   })
 )
 
+export const BotGroupGuestAuthor = lazyZodSchema(() =>
+  z.object({
+    kind: z.literal('guest'),
+    id: z.string(),
+    name: z.string(),
+    targets: z.array(z.string())
+  })
+)
+
 export const BotGroupMessageSchema = lazyZodSchema(() =>
   z.object({
     id: z.string().min(1),
@@ -135,6 +144,7 @@ export const BotGroupMessageSchema = lazyZodSchema(() =>
     sequence: z.number().int().nonnegative(),
     author: z.discriminatedUnion('kind', [
       z.object({ kind: z.literal('owner') }),
+      BotGroupGuestAuthor,
       z.object({ kind: z.literal('bot'), id: z.string(), name: z.string() })
     ]),
     text: z.string(),
@@ -217,7 +227,7 @@ export function startsBotGroupRequest(
   message: Pick<BotGroupMessage, 'author' | 'fromItems' | 'fromReports' | 'fromChat'>
 ): boolean {
   return (
-    message.author.kind === 'owner' ||
+    message.author.kind !== 'bot' ||
     message.fromItems === true ||
     message.fromReports === true ||
     message.fromChat === true

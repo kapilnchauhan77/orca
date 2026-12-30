@@ -5,7 +5,7 @@ import { useTranslate } from '@/i18n/use-translate'
 export function unaskedOwnerPostIds(
   messages: readonly {
     id: string
-    author: { kind: 'owner' | 'bot' }
+    author: { kind: 'owner' | 'bot' | 'guest' }
     turns: readonly unknown[]
     remoteAsks?: readonly unknown[]
   }[]

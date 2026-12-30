@@ -1,9 +1,32 @@
 import type Database from '../../../../sqlite/sync-database'
-import { BotGroupMessageSchema } from '../../../../../shared/bots/groups/bot-group-schema'
+import {
+  BotGroupGuestAuthor,
+  BotGroupMessageSchema
+} from '../../../../../shared/bots/groups/bot-group-schema'
 import { lazyZodSchema } from '../../../../../shared/schema/lazy-zod-schema'
 import type { BotGroupMessage, BotGroupTurn } from '../../../../../shared/bots/groups/bot-group'
+import { BOT_GROUP_ROOM_READ } from './bot-group-room-read'
 
-const MessageRecordSchema = lazyZodSchema(() => BotGroupMessageSchema.omit({ sequence: true }))
+const MessageRecordSchema = lazyZodSchema(() =>
+  BotGroupMessageSchema.omit({ sequence: true }).extend({
+    guestAuthor: BotGroupGuestAuthor.optional()
+  })
+)
+
+/** A downgraded host can still read a guest post and treats the text as quoted input. */
+function encodeMessage(message: Omit<BotGroupMessage, 'sequence'>): string {
+  const { author } = message
+  if (author.kind !== 'guest') {
+    return JSON.stringify(message)
+  }
+  return JSON.stringify({
+    ...message,
+    author: { kind: 'bot', id: `guest:${author.id}`, name: `Guest · ${author.name}` },
+    guestAuthor: author,
+    fromChat: true
+  })
+}
+
 export type PendingGroupTurn = { message: BotGroupMessage; turn: BotGroupTurn }
 
 export function runBotGroupTransaction(db: Database.Database, work: () => void): void {
@@ -18,17 +41,25 @@ export function runBotGroupTransaction(db: Database.Database, work: () => void):
   }
 }
 
+export function decodeBotGroupMessageRow(row: Record<string, unknown>): BotGroupMessage {
+  const { guestAuthor, ...message } = MessageRecordSchema.parse(JSON.parse(String(row.record)))
+  if (guestAuthor) {
+    message.author = guestAuthor
+    delete message.fromChat
+  }
+  return { ...message, sequence: Number(row.sequence) }
+}
+
 export class BotGroupMessageStore {
   constructor(private readonly db: Database.Database) {}
 
   private messageRowFromDb(row: Record<string, unknown>): BotGroupMessage {
-    const message = MessageRecordSchema.parse(JSON.parse(String(row.record)))
+    const message = decodeBotGroupMessageRow(row)
     const workers = this.db.prepare(
       'SELECT dispatch_id FROM bot_group_worker_operations WHERE operation_id = ? ORDER BY rowid'
     )
     return {
       ...message,
-      sequence: Number(row.sequence),
       turns: message.turns.map(({ workerDispatchIds: _stored, ...turn }) => {
         const dispatchIds = workers
           .all(turn.operationId)
@@ -65,10 +96,7 @@ export class BotGroupMessageStore {
     beforeSequence = Number.MAX_SAFE_INTEGER
   ): BotGroupMessage[] {
     return this.db
-      .prepare(
-        `SELECT sequence, record FROM bot_group_messages WHERE group_id = ? AND sequence < ?
-         AND coalesce(json_extract(record, '$.threadId'), '') = ? ORDER BY sequence DESC LIMIT ?`
-      )
+      .prepare(BOT_GROUP_ROOM_READ)
       .all(groupId, beforeSequence, threadId ?? '', limit)
       .toReversed()
       .map((row) => this.messageRowFromDb(row))
@@ -89,11 +117,22 @@ export class BotGroupMessageStore {
     return row ? this.getBotGroupMessage(String(row.message_id)) : null
   }
 
-  getBotGroupOperationMessage(operationId: string): BotGroupMessage | null {
+  getBotGroupOperationMessage(operationId: string, latestFor?: string): BotGroupMessage | null {
     const row = this.db
-      .prepare('SELECT message_id FROM bot_group_operations WHERE operation_id = ?')
-      .get(operationId)
-    return row ? this.getBotGroupMessage(String(row.message_id)) : null
+      .prepare(`SELECT m.id, m.sequence, m.group_id, m.record FROM bot_group_operations AS o
+        JOIN bot_group_messages AS m ON m.id = o.message_id WHERE o.operation_id = ?
+        AND (? IS NULL OR NOT EXISTS (
+          SELECT 1 FROM bot_group_messages AS next, json_each(next.record, '$.turns') AS turn
+          WHERE next.group_id = m.group_id AND next.sequence > m.sequence
+            AND coalesce(json_extract(next.record, '$.threadId'), '') = coalesce(json_extract(m.record, '$.threadId'), '')
+            AND json_extract(turn.value, '$.sessionId') = ?
+        ))`)
+      .get(operationId, latestFor ?? null, latestFor ?? null)
+    if (!row) {
+      return null
+    }
+    const message = this.messageRowFromDb(row)
+    return message.id === row.id && message.groupId === row.group_id ? message : null
   }
 
   appendBotGroupMessage(
@@ -103,7 +142,7 @@ export class BotGroupMessageStore {
     runBotGroupTransaction(this.db, () => {
       this.db
         .prepare('INSERT INTO bot_group_messages(id, group_id, record) VALUES (?, ?, ?)')
-        .run(message.id, message.groupId, JSON.stringify(message))
+        .run(message.id, message.groupId, encodeMessage(message))
       for (const { requestId } of message.remoteAsks ?? []) {
         this.db
           .prepare(
@@ -134,7 +173,7 @@ export class BotGroupMessageStore {
     const turns = message.turns.map(({ workerDispatchIds: _workers, ...turn }) => turn)
     this.db
       .prepare('UPDATE bot_group_messages SET record = ? WHERE id = ? AND group_id = ?')
-      .run(JSON.stringify({ ...message, turns }), message.id, message.groupId)
+      .run(encodeMessage({ ...message, turns }), message.id, message.groupId)
   }
 
   retargetBotGroupMessage(messageId: string, operationId: string): void {

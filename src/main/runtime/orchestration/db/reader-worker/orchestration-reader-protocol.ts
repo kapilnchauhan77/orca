@@ -34,6 +34,10 @@ import type {
 
 /** Each read the thread runs, by name, with its arguments and answer. */
 export type OrchestrationReads = {
+  roomGuestMessages: {
+    args: { groupId: string; threadId?: string; before?: number; limit: number }
+    value: Record<string, unknown>[] | null
+  }
   peerWorkerReportPage: {
     args: Parameters<typeof readPeerWorkerReportPage>[1]
     value: ReturnType<typeof readPeerWorkerReportPage>

@@ -44,7 +44,6 @@ export function BotGroupStart({
   return (
     <div className="@container/group-start text-sm">
       <div className="space-y-4 py-12 text-center @max-[21em]/group-start:py-1 [@container(height<26rem)]:py-1">
-        <h2 className="font-medium wrap-anywhere">{group.name}</h2>
         <p className="text-pretty text-chat-foreground-faint [overflow-wrap:anywhere] @max-[21em]/group-start:text-xs">
           {t(
             'bots.groups.startAConversationWithThisGroupMentionBots',

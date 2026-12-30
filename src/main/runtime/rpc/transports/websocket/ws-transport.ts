@@ -1,5 +1,10 @@
 // WebSocket transport letting mobile clients reach the Orca runtime over LAN (ws://); auth is per-device tokens, and E2EE runs above this layer.
-import { createServer as createHttpServer, type Server as HttpServer } from 'node:http'
+import { ROOM_VISIT_PATH } from '#shared/bots/groups/bot-group-sharing'
+import {
+  createServer as createHttpServer,
+  type RequestListener,
+  type Server as HttpServer
+} from 'node:http'
 import type { Socket } from 'node:net'
 import { WebSocketServer, type WebSocket } from 'ws'
 import type { RpcTransport } from '../../transport'
@@ -53,6 +58,7 @@ export type WebSocketTransportOptions = {
   preAuthTimeoutMs?: number
   // Serve browser assets from the pairing server to avoid another listener.
   staticRoot?: string
+  roomRequest?: RequestListener
   // Source-address policy checked at TCP accept; absent admits every source.
   sourceGuard?: WebSocketSourceGuard
   // Retry persisted fallback first so previously paired endpoints remain reachable (STA-1511).
@@ -70,6 +76,7 @@ export class WebSocketTransport implements RpcTransport {
   private readonly port: number
   private readonly heartbeat: RemoteRuntimeServerHeartbeat
   private readonly preAuthTimeoutMs: number
+  private readonly roomRequest?: RequestListener
   private readonly staticRoot: string | undefined
   private readonly sourceGuard: WebSocketSourceGuard | undefined
   private readonly fallbackPort: number | undefined
@@ -97,6 +104,7 @@ export class WebSocketTransport implements RpcTransport {
     heartbeatNow,
     preAuthTimeoutMs,
     staticRoot,
+    roomRequest,
     sourceGuard,
     fallbackPort,
     preferPinnedPort,
@@ -112,6 +120,7 @@ export class WebSocketTransport implements RpcTransport {
     )
     this.preAuthTimeoutMs = preAuthTimeoutMs ?? PRE_AUTH_TIMEOUT_MS
     this.staticRoot = staticRoot
+    this.roomRequest = roomRequest
     this.sourceGuard = sourceGuard
     this.fallbackPort = fallbackPort
     this.preferPinnedPort = preferPinnedPort === true
@@ -227,9 +236,16 @@ export class WebSocketTransport implements RpcTransport {
   private async tryListen(port: number): Promise<void> {
     await assertPortNotShadowingListener(this.host, port)
     // Without an HTTP request listener, plain HTTP hangs instead of receiving 404 (#30100).
-    const httpServer = createHttpServer(
-      this.staticRoot ? createStaticWebClientHandler(this.staticRoot) : answerWithoutWebClient
-    )
+    const serve = this.staticRoot
+      ? createStaticWebClientHandler(this.staticRoot)
+      : answerWithoutWebClient
+    const httpServer = createHttpServer((request, response) => {
+      if (request.url === ROOM_VISIT_PATH && this.roomRequest) {
+        this.roomRequest(request, response)
+      } else {
+        serve(request, response)
+      }
+    })
 
     await new Promise<void>((resolve, reject) => {
       httpServer.once('error', reject)

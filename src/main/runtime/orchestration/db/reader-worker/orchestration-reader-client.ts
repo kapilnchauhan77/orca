@@ -62,6 +62,8 @@ const IN_PLACE: {
     args: OrchestrationReads[K]['args']
   ) => OrchestrationReads[K]['value']
 } = {
+  // An in-memory room already has its message store. Avoid loading the bot subsystem on startup.
+  roomGuestMessages: () => null,
   peerWorkerReportPage: readPeerWorkerReportPage,
   consumedWorkerReports: readConsumedWorkerReports,
   connectorWorkerCandidates: (connection, args) =>

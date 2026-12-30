@@ -43,9 +43,11 @@ export type RuntimeRpcClientActivity = {
 export class OrcaRuntimeRpcServer implements BotShareDevices {
   protected readonly parts: RuntimeRpcParts
   private startEnded = false
+  private readonly servesWebClient: boolean
 
   constructor(options: OrcaRuntimeRpcServerOptions) {
     const { runtime, userDataPath } = options
+    this.servesWebClient = Boolean(options.webClientRoot)
     this.parts = createRuntimeRpcParts(options)
     runtime.parts.events.mobileNotifications.configureDismissalStore(userDataPath)
     runtime.parts.host.setHasPairedRemoteClients(this.parts.identity.hasPairedRemoteClients)
@@ -111,6 +113,20 @@ export class OrcaRuntimeRpcServer implements BotShareDevices {
   }
 
   getWebSocketEndpoint = (): string | null => this.parts.transports.webSocketEndpoint()
+
+  roomWebOrigin(): string | null {
+    const endpoint = this.getWebSocketEndpoint()
+    if (!this.servesWebClient || !endpoint || this.parts.admission.isFenced) {
+      return null
+    }
+    const host = this.parts.listener.bound
+    if (host === '::' || host === '::1') {
+      return `http://[::1]:${new URL(endpoint).port}`
+    }
+    return host === '0.0.0.0' || host === '127.0.0.1' || host === 'localhost'
+      ? `http://127.0.0.1:${new URL(endpoint).port}`
+      : null
+  }
 
   ensureNetworkExposure(): Promise<void> {
     return this.parts.listener.ensureNetworkExposure()

@@ -1,3 +1,4 @@
+import { useIntlLocale, useTranslate } from '@/i18n/use-translate'
 import {
   Fragment,
   useCallback,
@@ -98,6 +99,8 @@ export function BotGroupMessageList({
   /** Owner posts whose stored turns and remote asks are both empty. */
   unaskedOwnerIds: ReadonlySet<string>
 }): React.JSX.Element {
+  const t = useTranslate()
+  const locale = useIntlLocale()
   const virtualizerScrollOffset = useRef<(() => number | null | undefined) | null>(null)
   const { scrollMargin, sizerRef } = useNativeChatScrollMargin({
     scrollRef,
@@ -310,7 +313,21 @@ export function BotGroupMessageList({
                     : 'space-y-5 empty:hidden'
                 }
               >
-                {message.detached ? null : ownerRows.has(message.id) ? (
+                {message.detached ? null : message.author.kind === 'guest' ? (
+                  <div className="space-y-1 select-text">
+                    <div className="text-xs font-medium text-chat-foreground-faint">
+                      {t('bots.room.guest', '{{name}} · Guest', { name: message.author.name })}
+                      {' · '}
+                      {new Date(message.createdAt).toLocaleTimeString(locale)}
+                    </div>
+                    <p
+                      dir="auto"
+                      className="text-sm whitespace-pre-wrap text-chat-foreground wrap-anywhere"
+                    >
+                      {message.text}
+                    </p>
+                  </div>
+                ) : ownerRows.has(message.id) ? (
                   <MessageRow
                     message={ownerRows.get(message.id)!}
                     expandSignal={false}

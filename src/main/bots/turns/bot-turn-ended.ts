@@ -26,6 +26,7 @@ import { loadedBotGroups } from '../groups/bot-group-runtime-registry'
 import { settleRefusedGroupSwitch } from '../groups/bot-group-stopped-turn'
 import { noteBotGroupMemberReply } from '../groups/bot-group-latest'
 import { markGroupUnread } from '../groups/bot-group-unread'
+import { observeGroupInterruption } from '../groups/bot-group-interruption'
 
 /** A bot session's turn ended, its work too: settle the request it answered. */
 export function botTurnEnded(
@@ -180,6 +181,18 @@ export function botSessionHooks(runtime: OrcaRuntimeService): BotSessionHooks {
     turnEnded: (sessionId, turnId, ended) => botTurnEnded(runtime, sessionId, turnId, ended),
     turnReplied: (sessionId, turnId, placed) => botTurnReplied(runtime, sessionId, turnId, placed),
     requestFailed: (failure) => {
+      if (
+        failure.kind === 'turn' &&
+        failure.outcome === 'interruption' &&
+        isBotGroupMemberSession(failure.sessionId)
+      ) {
+        const host = getStructuredAgentSessionHost()
+        if (host) {
+          observeGroupInterruption(host, failure.sessionId, failure.id, (turnId) =>
+            botTurnReplied(runtime, failure.sessionId, turnId)
+          )
+        }
+      }
       const groups =
         isBotGroupMemberSession(failure.sessionId) && failure.kind === 'refused-send'
           ? loadedBotGroups(runtime, failure.sessionId)

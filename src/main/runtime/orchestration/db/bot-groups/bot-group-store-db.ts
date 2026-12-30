@@ -1,3 +1,5 @@
+import type { RoomRef } from '#shared/bots/groups/bot-group-sharing'
+import { decodeRoomGrant, ROOM_LINK_TABLES, type RoomGrant } from './bot-group-links-db'
 import type Database from '../../../../sqlite/sync-database'
 import {
   BotGroupLatestSchema,
@@ -32,6 +34,7 @@ export type BotGroupLatestOrder =
 const KEPT_FIELDS = [
   ['bot_groups', 'remoteMembers'],
   ['bot_group_messages', 'images'],
+  ['bot_group_messages', 'guestAuthor'],
   ['bot_group_messages', 'remoteAsks'],
   ['bot_group_messages', 'mailFollowUp'],
   ['bot_group_messages', 'serves'],
@@ -61,26 +64,20 @@ function indexRemoteAsks(db: Database.Database): boolean {
           BEGIN DELETE FROM bot_group_remote_asks WHERE message_id = OLD.id; END;
         DELETE FROM bot_group_remote_asks WHERE message_id NOT IN (SELECT id FROM bot_group_messages);`)
     }
-    const scanned = db
-      .prepare('SELECT sequence FROM bot_group_remote_asks_scanned WHERE id = 1')
-      .get()
-    const indexStmt = db.prepare(
-      `WITH m AS (
+    db.exec(`WITH m AS (
           SELECT id, CASE WHEN json_valid(record) THEN record ELSE '{}' END AS record
-          FROM bot_group_messages WHERE sequence > ?)
+          FROM bot_group_messages WHERE sequence >
+            coalesce((SELECT sequence FROM bot_group_remote_asks_scanned WHERE id = 1), 0))
         INSERT OR IGNORE INTO bot_group_remote_asks(request_id, message_id)
         SELECT json_extract(m.record, ask.fullkey || '.requestId'), m.id
         FROM m, json_each(m.record, '$.remoteAsks') ask
-        WHERE json_type(m.record, ask.fullkey || '.requestId') = 'text'`
-    )
-    indexStmt.run(Number(scanned?.sequence ?? 0))
-    db.exec(`INSERT OR REPLACE INTO bot_group_remote_asks_scanned(id, sequence)
+        WHERE json_type(m.record, ask.fullkey || '.requestId') = 'text';
+      INSERT OR REPLACE INTO bot_group_remote_asks_scanned(id, sequence)
         SELECT 1, coalesce(max(sequence), 0) FROM bot_group_messages;
       RELEASE bot_group_remote_asks;`)
     return true
   } catch (error) {
-    db.exec('ROLLBACK TO bot_group_remote_asks')
-    db.exec('RELEASE bot_group_remote_asks')
+    db.exec('ROLLBACK TO bot_group_remote_asks; RELEASE bot_group_remote_asks;')
     console.warn('[bot-groups] could not index remote questions', error)
     return false
   }
@@ -103,13 +100,55 @@ function ensureBotGroupTables(db: Database.Database): boolean {
     CREATE TABLE IF NOT EXISTS bot_group_sidebar (group_id TEXT PRIMARY KEY, sidebar_order INTEGER, latest TEXT);
     CREATE TABLE IF NOT EXISTS bot_group_remote_asks (request_id TEXT PRIMARY KEY, message_id TEXT NOT NULL);
     CREATE INDEX IF NOT EXISTS bot_group_remote_asks_message ON bot_group_remote_asks(message_id);
-    CREATE TABLE IF NOT EXISTS bot_group_remote_asks_scanned (id INTEGER PRIMARY KEY CHECK (id = 1), sequence INTEGER NOT NULL);`)
+    CREATE TABLE IF NOT EXISTS bot_group_remote_asks_scanned (id INTEGER PRIMARY KEY CHECK (id = 1), sequence INTEGER NOT NULL);
+    ${ROOM_LINK_TABLES}
+    ${KEPT_FIELDS.map(([table, field]) => keepFieldTrigger(table, field)).join('\n')}`)
   ensureBotGroupReplyTables(db)
   ensureBotGroupReplyIntents(db)
-  for (const [table, field] of KEPT_FIELDS) {
-    db.exec(keepFieldTrigger(table, field))
-  }
   return indexRemoteAsks(db)
+}
+
+class BotGroupLinkStore {
+  constructor(private readonly db: Database.Database) {}
+
+  add(grant: RoomGrant): void {
+    this.db
+      .prepare(`INSERT INTO bot_group_links
+      (id,token_hash,group_id,thread_id,name,role,expires_at,origin,roster)
+      VALUES (?,?,?,?,?,?,?,?,?)`)
+      .run(
+        grant.id,
+        grant.digest,
+        grant.groupId,
+        grant.threadId ?? '',
+        grant.name,
+        grant.role,
+        grant.expiresAt,
+        grant.origin,
+        grant.roster
+      )
+  }
+
+  /** Authenticate a link and list its room in one indexed snapshot. */
+  list(key: RoomRef | { digest: string; origin: string }): RoomGrant[] {
+    const byToken = 'digest' in key
+    const room = byToken
+      ? '(SELECT group_id, thread_id FROM bot_group_links WHERE token_hash = ? AND origin = ? AND expires_at > ?)'
+      : '(?, ?)'
+    const now = Date.now()
+    const params = byToken ? [key.digest, key.origin, now] : [key.groupId, key.threadId ?? '']
+    return this.db
+      .prepare(`SELECT * FROM bot_group_links WHERE (group_id, thread_id) = ${room}
+        AND expires_at > ? ORDER BY rowid`)
+      .all(...params, now)
+      .map(decodeRoomGrant)
+  }
+
+  remove(room: RoomRef, id: string): void {
+    this.db
+      .prepare('DELETE FROM bot_group_links WHERE group_id = ? AND thread_id = ? AND id = ?')
+      .run(room.groupId, room.threadId ?? '', id)
+  }
 }
 
 export class UnreadableBotGroupError extends Error {}
@@ -263,6 +302,7 @@ export class BotGroupRecordStore {
 
 /** Every group store over one connection; `BotGroupStore` also opens one without an orchestration database. */
 export class BotGroupDb {
+  readonly links: BotGroupLinkStore
   readonly records: BotGroupRecordStore
   readonly messages: BotGroupMessageStore
   readonly replies: BotGroupReplyStore
@@ -270,6 +310,7 @@ export class BotGroupDb {
   readonly mail: BotGroupMailStore
 
   constructor(private readonly db: Database.Database) {
+    this.links = new BotGroupLinkStore(db)
     this.records = new BotGroupRecordStore(db)
     this.messages = new BotGroupMessageStore(db)
     this.replies = new BotGroupReplyStore(db)

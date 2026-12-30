@@ -109,6 +109,13 @@ const turnOn = (message: BotGroupMessage, original: BotGroupMessage) =>
 
 describe("a room turn on an event's or an item's words never reads as the owner's", () => {
   it.each([
+    [
+      'a guest request handed off to another agent',
+      turnOn(
+        handoff,
+        line({ author: { kind: 'guest', id: 'guest-1', name: 'Mina', targets: ['scout'] } })
+      )
+    ],
     ['a hand-off of an automation run', turnOn(handoff, runPost)],
     ['a hand-off of an item update', turnOn(handoff, itemPost)],
     ["a hand-off of a worker's report after a Stop", turnOn(handoff, reportPost)],

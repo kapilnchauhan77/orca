@@ -1,3 +1,4 @@
+import { roomWebRequests } from './room-web-requests'
 import { randomBytes } from 'node:crypto'
 import { forgetPeerViewPicks } from '../../../bots/team-share/teammate-peer-view-request'
 import { placeUnshownLiveTerminalsBestEffort } from '../../terminal/adoption/unshown-live-terminal-placement'
@@ -130,6 +131,7 @@ export function createRuntimeRpcParts({
       pinnedBindHost: pinnedBindHost ?? null,
       networkSources: serveNetworkSources ?? null,
       webClientRoot,
+      roomRequest: webClientRoot ? roomWebRequests(runtime, admission) : undefined,
       userDataPath
     },
     { identity, admission, sockets, transports, metadata }

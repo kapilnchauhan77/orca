@@ -2076,6 +2076,10 @@
       "working_one": "{{count}} working",
       "working_other": "{{count}} working"
     },
+    "room": {
+      "codeLines_one": "{{count}} line of code",
+      "codeLines_other": "{{count}} lines of code"
+    },
     "row": {
       "reading": "Reading your message",
       "replying": "Replying",

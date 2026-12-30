@@ -2,6 +2,7 @@
 // thread. One request at a time (the client serializes them); each read's snapshot begins when it
 // arrives, so it sees every commit main finished before sending it.
 import { parentPort } from 'node:worker_threads'
+import { BOT_GROUP_ROOM_READ } from '../bot-groups/bot-group-room-read'
 import Database from '../../../../sqlite/sync-database'
 import { SqliteIdleShrinkTimer } from '../../../../sqlite/row-cache/sqlite-idle-shrink-timer'
 import { installWorkerSendLedger } from '../../../../worker-threads/worker-send-ledger'
@@ -102,6 +103,13 @@ function runRead(
   request: OrchestrationReaderRequest
 ): unknown {
   switch (request.read) {
+    case 'roomGuestMessages': {
+      const { groupId, threadId, before, limit } = request.args
+      return connection.db
+        .prepare(BOT_GROUP_ROOM_READ)
+        .all(groupId, before ?? Number.MAX_SAFE_INTEGER, threadId ?? '', limit)
+        .toReversed()
+    }
     case 'peerWorkerReportPage':
       return readPeerWorkerReportPage(connection, request.args)
     case 'consumedWorkerReports':

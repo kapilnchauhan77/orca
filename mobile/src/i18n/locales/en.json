@@ -9616,6 +9616,9 @@
         "peopleIn": "People in {{org}}",
         "noMatchWithGroups": "No group or person matching “{{query}}”"
       }
+    },
+    "room": {
+      "guest": "{{name}} · Guest"
     }
   },
   "mobileWebShell": {

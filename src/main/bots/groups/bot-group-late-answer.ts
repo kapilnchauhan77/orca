@@ -33,7 +33,7 @@ export function continuedRequest(
   source: BotGroupMessage | null
 ): Required<Pick<BotGroupMessage, 'rootRequestId' | 'rootSequence' | 'serves'>> {
   const text =
-    source?.author.kind === 'owner' && !source.automationRun
+    source && source.author.kind !== 'bot' && !source.automationRun
       ? quotedWords(stripSentImagePromptMarkers(source.text, source.images?.length ?? 0)) ||
         quotedWords(botGroupMessageSummary(source))
       : ''

@@ -24,6 +24,7 @@ import type { BotItem, BotItemEvent, BotItemStatus } from '../bots/items/bot-ite
 import type { BotAskRow } from '../bots/needs-you/bot-ask-row'
 import type { BotActivityRead } from '../bots/work/bot-activity-schema'
 import type { BotWorkListResult } from '../bots/work/bot-work-list'
+import type { RoomLinksResult } from '../bots/groups/bot-group-sharing'
 import type { BotGroup } from '../bots/groups/bot-group-record-schema'
 import type { BotGroupMessage } from '../bots/groups/bot-group-schema'
 import type { BotGroupTranscript } from '../bots/groups/bot-group-transcript'
@@ -192,6 +193,8 @@ export type BotRpcResults = {
     | { routed: 'offer' | 'on' | 'server'; message: string }
   'bots.groups.create': { group: BotGroup }
   'bots.groups.delete': { deleted: boolean }
+  'bots.groups.links': RoomLinksResult
+  'bots.groups.resume': { messageId: string }
   'bots.groups.list': { groups: BotGroup[] }
   'bots.groups.newThread': { group: BotGroup; threadId: string }
   'bots.groups.read': BotGroupTranscript

@@ -31,6 +31,11 @@ export function botGroupPostSource(
   original: BotGroupMessage,
   roomName: string
 ): Pick<BotRunFields, 'memorySource' | 'triggeredBy'> {
+  if (original.author.kind === 'guest') {
+    return {
+      memorySource: cleanBotMemoryLabel(`Room guest ${original.author.name} in ${roomName}`)
+    }
+  }
   if (original.automationRun) {
     return {
       memorySource:
@@ -83,8 +88,9 @@ export function botGroupTurnBody({
   // update may carry the owner's comment.
   // A run's own turn is quoted after its prompt by botMessageBody.
   const ownWords =
-    (original.fromReports || original.fromChat ? 0 : automationRun?.instructionsLength) ??
-    postText.length
+    (original.fromReports || original.fromChat || original.author.kind === 'guest'
+      ? 0
+      : automationRun?.instructionsLength) ?? postText.length
   const { text, quoted } = ownRun
     ? {
         text: `${original.text}\n\n${roomHead}${context}${roomTail}\n\nThe instructions above are your owner's automation ${automation}, which ran here (room message ${original.id}).`,

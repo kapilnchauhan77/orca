@@ -38,6 +38,7 @@ import type {
 
 /** The RPC server's teammate devices; null until it starts, and on a host without one. */
 export type BotShareDevices = {
+  roomWebOrigin?: () => string | null
   mintBotShareOffer: BotShareOfferMint
   /** One teammate's devices with `accountId`, else every device on the bot; false if not all ended. */
   revokeBotShareDevices: (botId: string, accountId?: string) => Promise<boolean>
